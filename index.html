@@ -32,7 +32,7 @@ function resize() {
 }
 addEventListener('resize', resize); resize();
 
-const BUILD = '2026-12-05 12:48'; // last build date & time, shown on the title screen (update on every release)
+const BUILD = '2026-12-05 12:50'; // last build date & time, shown on the title screen (update on every release)
 const INK = '#1b1340';
 const FONT = '"Comic Sans MS","Chalkboard SE","Trebuchet MS",system-ui,sans-serif';
 
@@ -1347,7 +1347,12 @@ function drawHUD() {
     btn(x, BOT + 8, 58, 66, '', () => { if (!open || !inPlay) return; G.placing = G.placing === d.id ? null : d.id; G.sel = null; G.armed = null; sfx('click'); },
       { col: G.placing === d.id ? '#8dffb0' : '#4a3aa8', disabled: !open, tip: open ? d.tip + '  Cost ' + d.cost + ' [' + (i + 1) + ']' : 'Locked! Win mission ' + (d.req - 1) + ' to unlock.',
         draw: (cx, cy) => {
-          if (open) { drawTower({ id: d.id, x: cx, y: cy + 26, lvl: 1, ang: -0.5 }, 0.58); drawCoin(cx - 17, cy + 55, 6.5); txt(String(d.cost), cx - 8, cy + 55, 14, afford ? '#ffe14d' : '#ff7a7a', 'left'); }
+          if (open) { // green price = you can afford it; greyed out = too expensive right now
+            if (!afford) g.globalAlpha = 0.4;
+            drawTower({ id: d.id, x: cx, y: cy + 26, lvl: 1, ang: -0.5 }, 0.58); drawCoin(cx - 17, cy + 55, 6.5);
+            txt(String(d.cost), cx - 8, cy + 55, 14, afford ? '#6bff8a' : '#b3adcf', 'left');
+            g.globalAlpha = 1;
+          }
           else { txt('🔒', cx, cy + 26, 26, '#fff', 'center', false); txt('Mission ' + (d.req - 1), cx, cy + 54, 11, '#cfc8ff'); }
         } });
   });
