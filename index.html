@@ -26,6 +26,7 @@ function resize() {
 }
 addEventListener('resize', resize); resize();
 
+const BUILD = '2026-12-05 12:45'; // last build date & time, shown on the title screen (update on every release)
 const INK = '#1b1340';
 const FONT = '"Comic Sans MS","Chalkboard SE","Trebuchet MS",system-ui,sans-serif';
 
@@ -1192,6 +1193,7 @@ function drawTitle() {
   btn(14, H - 54, 110, 40, muted ? '♪ Off' : '♪ On', () => { toggleMute(); }, { col: '#6be3ff', size: 18 });
   txt('Created by Eli', 480, 548, 28, '#ffe14d');
   txt('Made for everyone · Tap or click to play', 480, H - 22, 15, '#cfc8ff');
+  txt('Last build: ' + BUILD, W - 14, H - 22, 14, '#8fe8ff', 'right', false);
 }
 const NODES = [[90, 165], [270, 165], [450, 165], [630, 165], [810, 165], [810, 345], [630, 345], [450, 345], [270, 345], [90, 345]];
 function drawLevels() {
