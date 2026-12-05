@@ -6,6 +6,7 @@
 <title>Star Guardians</title>
 <style>
   html,body{margin:0;height:100%;background:#0b0724;overflow:hidden}
+  body{display:flex;align-items:center;justify-content:center}
   canvas{display:block;margin:0 auto;touch-action:none;user-select:none;-webkit-user-select:none}
 </style>
 </head>
@@ -20,7 +21,8 @@ const cv = document.getElementById('c'), g = cv.getContext('2d');
 const W = 960, H = 600, TOP = 46, BOT = 522;
 cv.width = W; cv.height = H;
 function resize() {
-  cv.style.width = innerWidth + 'px'; cv.style.height = innerHeight + 'px';
+  const s = Math.min(innerWidth / W, innerHeight / H); // keep the 16:10 shape, letterbox the rest
+  cv.style.width = Math.floor(W * s) + 'px'; cv.style.height = Math.floor(H * s) + 'px';
 }
 addEventListener('resize', resize); resize();
 
@@ -111,6 +113,7 @@ function tone(f, t, dur, type, vol, echo, dest) {
 let mus = 0; // 0 (menus) .. 9 : music gets faster, darker and spookier with the mission
 const stepLen = () => 60 / (126 + mus * 6) / 4;
 function sched() {
+  if (nextT < AC.currentTime) nextT = AC.currentTime + 0.05; // don't replay a backlog after a throttled tab
   while (nextT < AC.currentTime + 0.25) { playStep(stepN, nextT); nextT += stepLen(); stepN = (stepN + 1) % 128; }
 }
 function playStep(n, t) {
@@ -416,7 +419,7 @@ function burst(x, y, col, n, stars) {
   }
 }
 function explode(x, y, r, dmg, type) {
-  for (const e of G.enemies) if (!e.dead && Math.hypot(e.x - x, e.y - y) <= r + e.r) hurt(e, dmg, type || 'blast');
+  for (const e of [...G.enemies]) if (!e.dead && Math.hypot(e.x - x, e.y - y) <= r + e.r) hurt(e, dmg, type || 'blast');
   G.parts.push({ x, y, ring: r, life: 0.3, max: 0.3, col: '#ffb347' }); burst(x, y, '#ffcf5c', 10); sfx('boom');
 }
 // alien special powers
@@ -464,7 +467,7 @@ function fire(t, e, s) {
   }
   if (t.id === 'sniper') {
     const ux = Math.cos(t.ang), uy = Math.sin(t.ang), L = s.range + 40;
-    for (const o of G.enemies) {
+    for (const o of [...G.enemies]) {
       if (o.dead || o.cloak) continue;
       const px = o.x - t.x, py = o.y - t.y, along = px * ux + py * uy;
       if (along < 0 || along > L) continue;
@@ -508,7 +511,7 @@ function updTower(t, dt) {
   t.cd -= dt * (G.odT > 0 ? 2 : 1);
   if (t.id === 'beacon' || t.stun > 0) return;
   if (t.id === 'grav') {
-    for (const e of G.enemies) if (!e.dead && dist(t, e) <= s.range) { e.gs = Math.min(e.gs, 0.55); hurt(e, s.dmg * dt, 'grav'); }
+    for (const e of G.enemies) if (!e.dead && dist(t, e) <= s.range) { e.gs = Math.min(e.gs, 0.55); hurt(e, s.dmg * dt, 'grav', true); }
     return;
   }
   let best = null;
@@ -526,7 +529,7 @@ function useAbility(id, p) {
   else if (id === 'coins') {
     G.coins += 120; for (let i = 0; i < 20; i++) G.parts.push({ x: rnd(40, W - 40), y: TOP, vx: rnd(-20, 20), vy: rnd(150, 300), life: 1.1, max: 1.1, col: '#ffd23f', size: 6, coin: true });
   } else if (id === 'nova') {
-    for (const e of G.enemies) if (!e.dead) hurt(e, 90, 'nova');
+    for (const e of [...G.enemies]) if (!e.dead) hurt(e, 90, 'nova');
     G.parts.push({ x: W / 2, y: 290, ring: 760, life: 0.7, max: 0.7, rcol: 'rgba(255,246,168,.5)' });
     G.flash = 0.5; shakeT = 0.4;
   } else if (id === 'overdrive') {
@@ -659,6 +662,7 @@ function winLevel() {
     TOWERS.filter(t => t.req === save.unlocked).forEach(t => justUnlocked.push({ kind: 'tower', o: t }));
     ABILITIES.filter(a => a.req === save.unlocked).forEach(a => justUnlocked.push({ kind: 'ability', o: a }));
   }
+  G.cut = (G.keyGot || (!secret && G.li === MAIN - 1)) && CUTS[G.li] ? { id: G.li, t: 0, f: {}, done: false } : null; // funny cutscene before the results
   persist(); sfx('win');
 }
 
@@ -759,7 +763,7 @@ function drawPath(P) {
   }
   g.lineCap = 'round';
 }
-function drawPlanet(pl, hit, frac) {
+function drawPlanet(pl, hit, frac, nobar) {
   g.save(); g.translate(pl.x + (hit ? rnd(-3, 3) : 0), pl.y + (hit ? rnd(-3, 3) : 0));
   const gr = g.createRadialGradient(-15, -18, 8, 0, 0, pl.r); gr.addColorStop(0, '#7fe7ff'); gr.addColorStop(1, '#2f7bff');
   circle(0, 0, pl.r, gr, 4);
@@ -774,6 +778,7 @@ function drawPlanet(pl, hit, frac) {
   g.stroke();
   g.fillStyle = 'rgba(255,120,160,.6)'; g.beginPath(); g.arc(-24, 6, 5, 0, 7); g.arc(18, 6, 5, 0, 7); g.fill();
   g.restore();
+  if (nobar) return;
   // hearts bar
   const bw = 90, x = pl.x - bw / 2 - 6, y = pl.y - pl.r - 16;
   rr(x, y, bw, 12, 6); g.fillStyle = '#331d6b'; g.fill(); g.lineWidth = 3; g.strokeStyle = INK; g.stroke();
@@ -998,6 +1003,156 @@ function drawTower(t, sc) {
   g.restore();
 }
 
+// ---------- cutscenes: something silly happens to the bad guy after each boss and after the last mission ----------
+const seg = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
+const ease = k => k * k * (3 - 2 * k);
+const once = (c, k, snd) => { if (!c.f[k]) { c.f[k] = 1; sfx(snd); } };
+const hx = s => [1, 3, 5].map(i => parseInt(s.substr(i, 2), 16));
+const mixc = (a, b, k) => { const A = hx(a), B = hx(b); return 'rgb(' + A.map((v, i) => Math.round(v + (B[i] - v) * k)).join(',') + ')'; };
+function plat(x, y, w) { // floating rock slab the villains stand on
+  g.fillStyle = '#6b5a80'; g.beginPath(); g.ellipse(x, y + 14, w / 2, 28, 0, 0, 7); g.fill(); g.lineWidth = 4; g.strokeStyle = INK; g.stroke();
+  g.fillStyle = '#8c78a8'; g.beginPath(); g.ellipse(x, y, w / 2, 22, 0, 0, 7); g.fill(); g.stroke();
+}
+function vill(x, y, r, col, o) { // a big boss alien that can spin and squash
+  o = o || {};
+  g.save(); g.translate(x, y); g.rotate(o.rot || 0); g.scale(o.sx || 1, o.sy || 1);
+  drawAlien({ type: 'boss', x: 0, y: 0, r, col, imm: [], nobadge: true, flash: 0, hp: 1, max: 1, slowT: 0, pt: 9, cloak: false, burnT: 0, shieldT: 0 }, 1, T);
+  g.restore();
+}
+function crown(x, y, s, rot) {
+  g.save(); g.translate(x, y); g.rotate(rot || 0); g.scale(s, s);
+  g.beginPath(); g.moveTo(-22, 10); g.lineTo(-26, -14); g.lineTo(-11, -2); g.lineTo(0, -20); g.lineTo(11, -2); g.lineTo(26, -14); g.lineTo(22, 10); g.closePath();
+  g.fillStyle = '#ffd23f'; g.fill(); g.lineWidth = 3.5; g.lineJoin = 'round'; g.strokeStyle = INK; g.stroke();
+  circle(0, 2, 4, '#ff4d6d', 2); circle(-12, 4, 3, '#6be3ff', 2); circle(12, 4, 3, '#6be36b', 2);
+  g.restore();
+}
+function dizzy(x, y, r) { for (let i = 0; i < 3; i++) drawStar(x + Math.cos(T * 6 + i * 2.1) * r * 0.7, y - r * 0.8 + Math.sin(T * 6 + i * 2.1) * 7, 8, '#ffe14d'); }
+
+function cutRock(t, c) { // Rock Crusher is flattened by his own giant rock, then boinged into space
+  const bx = 480, by = 410, r = 62;
+  g.save(); g.translate(t > 6.3 && t < 6.9 ? rnd(-6, 6) : t > 3.5 && t < 6.3 ? rnd(-2, 2) * seg(t, 3.5, 6.3) : 0, 0);
+  plat(480, 470, 1100);
+  const rockX = -140 + 484 * seg(t, 3.2, 6.3);
+  g.save(); g.translate(rockX, 390); g.rotate(rockX / 80);
+  circle(0, 0, 80, '#9b8f86', 5); circle(-30, -20, 16, '#7a6f68', 3); circle(25, 30, 20, '#7a6f68', 3); circle(30, -35, 10, '#7a6f68', 3);
+  g.restore();
+  let vx = bx, vy = by, rot = 0, sx = 1, sy = 1;
+  if (t < 6.3) { sx = 1 + 0.04 * Math.sin(t * 8); rot = 0.06 * Math.sin(t * 5); }
+  else if (t < 7) { const k = seg(t, 6.3, 6.45); sy = 1 - 0.65 * k; sx = 1 + 0.4 * k; vy = by + r * 0.9 * (1 - sy); }
+  else { const u = seg(t, 7, 10); vx = bx + 700 * u; vy = by - 900 * u + 520 * u * u; rot = u * 14; }
+  if (t >= 6.3) once(c, 'boom', 'boom');
+  if (t >= 7) once(c, 'go', 'warp');
+  vill(vx, vy, r, '#c98a4d', { rot, sx, sy });
+  if (t >= 6.3 && t < 7) dizzy(vx, vy - r * 0.4, r);
+  if (t > 4.3 && t < 6.3) txt('?', bx + 40, by - 100 + Math.sin(t * 10) * 4, 44, '#ffe14d');
+  g.restore();
+  if (t > 9.2) { once(c, 'ping', 'good'); const k = seg(t, 9.2, 9.6); drawStar(880, 70, 24 + 20 * k, '#ffe14d'); txt('PING!', 850, 130, 36 * k + 10, '#ffe14d'); }
+}
+function cutPepper(t, c) { // Star Devourer eats a very spicy star and rockets away
+  const vx0 = 300, vy0 = 410, r = 60, heat = seg(t, 4.2, 7);
+  plat(480, 470, 1100);
+  let vx = vx0, vy = vy0, rot = 0, sx = 1, sy = 1;
+  if (t < 3.4) {
+    const k = seg(t, 0.8, 3.4), px = 880 - 520 * k, py = 140 + 280 * ease(k) + Math.sin(t * 5) * 8;
+    drawStar(px, py, 46 * (1 - 0.3 * k), '#ffe14d'); txt('🌶️', px, py + 4, 34 * (1 - 0.3 * k), '#fff', 'center', false);
+  } else { once(c, 'gulp', 'pop'); const p = 1 + 0.28 * ease(seg(t, 3.4, 3.9)); sx = sy = p; if (t < 4.2) txt('GULP!', 420, 330, 34, '#ffe14d'); }
+  if (t >= 4.2 && t < 7.2) { rot = heat * 0.12 * Math.sin(t * 40); sx = sy = 1.28 + 0.03 * Math.sin(t * 30); }
+  if (t >= 7.2) { // blast off!
+    once(c, 'boom', 'boom'); once(c, 'go', 'warp');
+    const pos = u => ({ x: vx0 + 900 * u, y: vy0 - 700 * u + 250 * u * u }), u = seg(t, 7.2, 10.2), p = pos(u);
+    for (let j = 10; j >= 1; j--) { const q = pos(Math.max(0, u - j * 0.014)); circle(q.x, q.y, 22 - j * 1.6, j % 2 ? '#ff9a3d' : '#ffe14d', 0); }
+    vx = p.x; vy = p.y; rot = -0.5 + u * 6; sx = sy = 1.28;
+  }
+  vill(vx, vy, r, mixc('#d0507a', '#ff2a1a', heat), { rot, sx, sy });
+  if (t >= 4.5 && t < 7.2) {
+    for (let i = 0; i < 5; i++) { const p = (t * 1.5 + i * 0.2) % 1; circle(vx0 + (i - 2) * 18, vy0 - r * 1.5 - p * 80, 8 + p * 14, 'rgba(255,255,255,' + 0.6 * (1 - p) + ')', 0); }
+    for (let i = 0; i < 2; i++) { const p = (t * 2 + i * 0.5) % 1; circle(vx0 + (i ? 1 : -1) * (r * 0.9 + p * 20), vy0 - 20 + p * 40, 6, '#8fe8ff', 2); }
+    if (t > 6.5) txt('HIC!', vx0 + 80, vy0 - 110, 36, '#ffe14d');
+  }
+}
+function cutOverlord(t, c) { // Galaxy Overlord blows a royal bubble-gum bubble that pops in his face
+  const bx = 480, r = 64, sit = 380;
+  plat(480, 470, 1100);
+  rr(425, 270, 110, 180, 16); g.fillStyle = '#5a3aa8'; g.fill(); g.lineWidth = 5; g.strokeStyle = INK; g.stroke();
+  drawStar(480, 305, 18, '#ffe14d');
+  let vy = sit;
+  if (t < 3.6) vy = sit - Math.abs(Math.sin(t * 5)) * 8;
+  else if (t < 8) vy = sit - 170 * ease(seg(t, 5, 8));
+  else vy = sit - 170 + 170 * seg(t, 8, 8.8) * seg(t, 8, 8.8);
+  vill(bx, vy, r, '#7a5aff', { rot: t < 8 ? 0.05 * Math.sin(t * 3) : 0 });
+  rr(405, 425, 150, 34, 12); g.fillStyle = '#7a5aff'; g.fill(); g.lineWidth = 5; g.strokeStyle = INK; g.stroke();
+  if (t < 8) crown(bx, vy - r * 1.0, 1.1, 0.05 * Math.sin(t * 3));
+  else { const k = seg(t, 8, 8.9); crown(bx + 110 * k, 146 + 316 * k * k, 1.1, k * 5); }
+  if (t >= 3.6 && t < 3.9) once(c, 'blow', 'warp');
+  if (t >= 3.6 && t < 8) {
+    const rad = (12 + 200 * ease(seg(t, 3.6, 8))) * (1 + 0.03 * Math.sin(t * 20)), cy = vy + 10 - rad * 0.25;
+    g.beginPath(); g.arc(bx, cy, rad, 0, 7); g.fillStyle = 'rgba(255,140,210,.45)'; g.fill(); g.lineWidth = 5; g.strokeStyle = '#ff5fb5'; g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.6)'; g.beginPath(); g.ellipse(bx - rad * 0.4, cy - rad * 0.45, rad * 0.16, rad * 0.09, -0.6, 0, 7); g.fill();
+  }
+  if (t >= 8) {
+    once(c, 'pop', 'pop'); once(c, 'pop2', 'boom');
+    const k = seg(t, 8, 8.4); circle(bx, 280, 230 * k, 'rgba(255,150,210,' + (1 - k) * 0.6 + ')', 0);
+    g.save(); g.translate(bx, vy); g.scale(0.4 + 0.6 * k, 0.4 + 0.6 * k); g.fillStyle = '#ff8fd0'; g.lineWidth = 3; g.strokeStyle = INK;
+    for (const [x, y, w, h] of [[-30, -20, 26, 18], [25, -35, 22, 16], [0, 20, 34, 20], [-40, 25, 18, 12], [38, 5, 20, 14]]) { g.beginPath(); g.ellipse(x, y, w, h, 0, 0, 7); g.fill(); g.stroke(); }
+    g.restore();
+    if (t < 10.6) { // gum splats on the "camera"
+      g.globalAlpha = 1 - seg(t, 10.2, 10.6); g.fillStyle = '#ff8fd0'; g.lineWidth = 4; g.strokeStyle = INK;
+      for (const [x, y, s] of [[200, 120, 70], [760, 100, 60], [600, 250, 45]]) {
+        const q = 1 + seg(t, 8, 9.5) * 0.4; g.beginPath(); g.ellipse(x, y, s * 1.3 * k, s * q * k, 0, 0, 7); g.fill(); g.stroke(); g.fillRect(x - 8, y, 16, 30 * seg(t, 8.3, 10)); }
+      g.globalAlpha = 1;
+    }
+  }
+}
+function cutFinal(t, c) { // the planet sneezes the final villain away and keeps his crown
+  plat(480, 470, 1100);
+  const px = 740, py = 400, sneeze = t >= 6 && t < 7.2, big = 1.5 + (t < 6 ? 0.25 * seg(t, 3.2, 6) : 0);
+  const sh = t > 4 && t < 6 ? rnd(-3, 3) * seg(t, 4, 6) : 0;
+  g.save(); g.translate(px + sh, py); g.scale(big, big);
+  drawPlanet({ x: 0, y: 0, r: 52 }, t >= 3.2 && t < 7.2, 1, true);
+  if (t >= 3.2 && t < 7.2) { // squeezed eyes > <
+    for (const ex of [-14, 8]) circle(ex, -4, 6, '#4fa3ff', 0);
+    g.strokeStyle = INK; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(-18, -9); g.lineTo(-11, -4); g.lineTo(-18, 1); g.moveTo(12, -9); g.lineTo(5, -4); g.lineTo(12, 1); g.stroke();
+  }
+  if (sneeze) { g.fillStyle = INK; g.beginPath(); g.ellipse(-3, 14, 12, 15, 0, 0, 7); g.fill(); }
+  g.restore();
+  if (t >= 8.5) crown(px, py - 52 * 1.5 + 4, 1.4, 0.15);
+  let vx = 220, vy = 400, rot = 0;
+  if (t < 3.2) { vy -= Math.abs(Math.sin(t * 4)) * 14; rot = 0.05 * Math.sin(t * 6); }
+  if (t >= 6) { once(c, 'ach', 'boom'); const u = seg(t, 6, 7.6); vx = 220 - 520 * u; vy = 400 - 200 * Math.sin(u * 3); rot = -u * 12; }
+  if (t < 7.6) vill(vx, vy, 70, '#ff5a5a', { rot });
+  if (t < 6) crown(vx, vy - 70 * 1.0, 1.2, 0);
+  if (t >= 6 && t < 8.5) { const k = seg(t, 6, 8.5); crown(220 + 520 * k, 330 - 250 * Math.sin(k * Math.PI) - 12 * k, 1.2 + 0.2 * k, k * 12); }
+  if (sneeze) { const k = seg(t, 6, 7.2); circle(px, py, 40 + 700 * k, 'rgba(200,235,255,' + (1 - k) * 0.5 + ')', 0); txt('ACHOOO!', 560, 190 - k * 20, 60 * Math.min(1, k * 4 + 0.3), '#8fe8ff'); }
+  if (t >= 8.5) { // celebration
+    once(c, 'win', 'win');
+    for (let k = 0; k < 6; k++) {
+      const p = ((t - 8.5) * 0.9 + k * 0.37) % 1, fx = 120 + ((k * 157) % 720), fy = 120 + ((k * 91) % 200);
+      for (let i = 0; i < 10; i++) { const a = i * 0.628; drawStar(fx + Math.cos(a) * p * 90, fy + Math.sin(a) * p * 90, 7 * (1 - p) + 2, ['#ffe14d', '#ff7ad1', '#6be3ff'][k % 3], 0); }
+    }
+    for (let i = 0; i < 4; i++) { const p = ((t - 8.5) * 0.5 + i * 0.25) % 1; drawHeart(px - 50 + i * 34, py - 130 - p * 120, 10 * (1 - p * 0.5), '#ff7a9a'); }
+  }
+  if (t >= 11) { txt('THE END', 480, 130, 70, '#ffe14d'); }
+}
+const CUTS = {
+  2: { title: '🎬 Rock Crusher', col: '#ffb27a', dur: 11.5, scene: cutRock, lines: [[0.3, 'Rock Crusher', 'Mwahaha! Nothing can crush ME!'], [3.6, 'Rock Crusher', '...what is that rumbling noise?'], [6.4, 'Rock Crusher', 'Oh no. It is my own rock. OOF!'], [8.4, 'Narrator', 'Rock Crusher boinged all the way to the next galaxy!']] },
+  5: { title: '🎬 Star Devourer', col: '#ff8fb3', dur: 11.5, scene: cutPepper, lines: [[0.3, 'Star Devourer', 'A snack! I LOVE eating stars!'], [3.6, 'Star Devourer', 'Mmm... wait... this one is SPICY...'], [6.2, 'Star Devourer', 'HOT HOT HOT HOT HOT!!!'], [8.2, 'Narrator', 'Star Devourer zoomed off like a rocket. Pfffbbbt!']] },
+  8: { title: '🎬 Galaxy Overlord', col: '#b9a3ff', dur: 12, scene: cutOverlord, lines: [[0.3, 'Galaxy Overlord', 'Bow before me! I rule the galaxy!'], [3.8, 'Galaxy Overlord', 'Time for my royal bubble gum...'], [8.2, 'Galaxy Overlord', 'Bubble gum... in my HAIR?!'], [10, 'Narrator', 'Royal gum is very sticky. Very, very sticky.']] },
+  9: { title: '🎬 The Final Showdown', col: '#ff9d9d', dur: 13.5, scene: cutFinal, lines: [[0.3, 'Alien Boss', 'The galaxy is MINE! Mwahahaha!'], [3.2, 'Planet', '...a... a... a...'], [6.2, 'Planet', 'ACHOOOOO!'], [8.6, 'Narrator', 'The planet sneezed the villain away and kept his crown!'], [11, 'Narrator', 'You saved the galaxy, Star Guardian!']] }
+};
+function drawCut() {
+  buttons = []; tip = '';
+  const c = G.cut, C = CUTS[c.id]; c.t += FDT;
+  const t = Math.min(c.t, C.dur);
+  drawBg(G.tier);
+  C.scene(t, c);
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, 44); g.fillRect(0, H - 84, W, 84);
+  txt(C.title, 480, 22, 22, '#fff');
+  const ln = C.lines.filter(l => l[0] <= t).pop();
+  if (ln) { txt(ln[1], 40, H - 62, 18, ln[1] === 'Narrator' ? '#cfc8ff' : C.col, 'left'); txt(ln[2].slice(0, Math.floor((t - ln[0]) * 32)), 40, H - 32, 24, '#fff', 'left'); }
+  if (c.t >= C.dur + 0.3) { g.globalAlpha = 0.6 + 0.4 * Math.sin(T * 6); txt('Tap to continue ▶', W - 40, H - 32, 22, '#8dffb0', 'right'); g.globalAlpha = 1; }
+  else txt('tap to skip', W - 20, 24, 14, '#9a93c4', 'right', false);
+}
+
 // ---------- UI primitives ----------
 function btn(x, y, w, h, label, fn, o) {
   o = o || {};
@@ -1166,7 +1321,7 @@ function drawPlay() {
   drawBanner();
   drawBossBar();
   drawHUD();
-  if (G.state !== 'play') drawEnd(); else if (G.paused) drawPause();
+  if (G.state !== 'play') { if (G.cut && !G.cut.done) drawCut(); else drawEnd(); } else if (G.paused) drawPause();
 }
 function drawHUD() {
   g.fillStyle = 'rgba(15,8,50,.82)'; g.fillRect(0, 0, W, TOP);
@@ -1303,6 +1458,7 @@ cv.addEventListener('pointerdown', e => {
     const b = buttons[i];
     if (mouse.x >= b.x && mouse.x <= b.x + b.w && mouse.y >= b.y && mouse.y <= b.y + b.h) { if (!b.disabled) b.fn(); else sfx('no'); return; }
   }
+  if (screen === 'play' && G && G.cut && !G.cut.done) { if (G.cut.t > 0.6) G.cut.done = true; return; } // tap skips / continues the cutscene
   if (screen !== 'play' || !G || G.state !== 'play' || G.paused) return;
   if (mouse.y < TOP || mouse.y > BOT) return;
   if (G.armed) { useAbility(G.armed, mouse); return; }
@@ -1312,6 +1468,7 @@ cv.addEventListener('pointerdown', e => {
 addEventListener('keydown', e => {
   initAudio();
   if (screen !== 'play' || !G) return;
+  if (G.cut && !G.cut.done) { if (G.cut.t > 0.6) G.cut.done = true; return; }
   if (e.key === 'Escape') { G.placing = null; G.armed = null; G.sel = null; }
   else if (e.key === ' ') { e.preventDefault(); if (G.state === 'play') G.paused = !G.paused; }
   else if (/^[1-8]$/.test(e.key) && G.state === 'play') { const d = TOWERS[+e.key - 1]; if (save.unlocked >= d.req) { G.placing = d.id; G.sel = null; G.armed = null; } }
