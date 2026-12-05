@@ -19,14 +19,20 @@
 // ============================================================
 const cv = document.getElementById('c'), g = cv.getContext('2d');
 const W = 960, H = 600, TOP = 46, BOT = 522;
-cv.width = W; cv.height = H;
+// The canvas fills the whole window. The 960x600 game is scaled evenly (never stretched) and centred; the space
+// background is drawn across the whole window around it. VS = scale, OX/OY = offset (css px), VX0.. = visible world rect.
+let VS = 1, OX = 0, OY = 0, DPR = 1, VX0 = 0, VY0 = 0, VW = W, VH = H;
 function resize() {
-  const s = Math.min(innerWidth / W, innerHeight / H); // keep the 16:10 shape, letterbox the rest
-  cv.style.width = Math.floor(W * s) + 'px'; cv.style.height = Math.floor(H * s) + 'px';
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  cv.style.width = innerWidth + 'px'; cv.style.height = innerHeight + 'px';
+  cv.width = Math.round(innerWidth * DPR); cv.height = Math.round(innerHeight * DPR);
+  VS = Math.min(innerWidth / W, innerHeight / H);
+  OX = (innerWidth - W * VS) / 2; OY = (innerHeight - H * VS) / 2;
+  VX0 = -OX / VS; VY0 = -OY / VS; VW = innerWidth / VS; VH = innerHeight / VS;
 }
 addEventListener('resize', resize); resize();
 
-const BUILD = '2026-12-05 12:45'; // last build date & time, shown on the title screen (update on every release)
+const BUILD = '2026-12-05 12:48'; // last build date & time, shown on the title screen (update on every release)
 const INK = '#1b1340';
 const FONT = '"Comic Sans MS","Chalkboard SE","Trebuchet MS",system-ui,sans-serif';
 
@@ -685,15 +691,10 @@ const DECOR = [
   { x: 880, y: 70, r: 24, c1: '#9ff0d0', c2: '#3aa6a0', ph: 2 },
   { x: 430, y: 490, r: 16, c1: '#ffb3e6', c2: '#c15bd6', ph: 4 }
 ];
-const bgCanvas = document.createElement('canvas'); bgCanvas.width = W; bgCanvas.height = H;
-(function buildBg() {
-  const b = bgCanvas.getContext('2d');
-  const gr = b.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#2a1a6e'); gr.addColorStop(1, '#0f1a5a');
-  b.fillStyle = gr; b.fillRect(0, 0, W, H);
-})();
 let shooters = [], nextShoot = 1.5;
-function drawBg(li) {
-  g.drawImage(bgCanvas, 0, 0);
+function drawBg(li, inner) { // inner = only cover the game area (cutscenes): no shooting stars
+  const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#2a1a6e'); sky.addColorStop(1, '#0f1a5a');
+  g.fillStyle = sky; g.fillRect(VX0, VY0, VW, VH);
   // slowly drifting nebula clouds
   for (const c of CLOUDS) {
     const x = c.x + Math.sin(T * c.sp + c.p) * c.ax, y = c.y + Math.cos(T * c.sp * 0.8 + c.p) * c.ay;
@@ -709,22 +710,24 @@ function drawBg(li) {
     g.fillStyle = gg; g.beginPath(); g.arc(x, y, p.r, 0, 7); g.fill(); g.globalAlpha = 1;
   }
   // deeper space at higher levels: darken the nebula and planets, but leave the stars bright
-  if (li > 0) { g.fillStyle = 'rgba(2,1,12,' + Math.min(0.7, li * 0.075) + ')'; g.fillRect(0, 0, W, H); }
-  // moving, twinkling stars
+  if (li > 0) { g.fillStyle = 'rgba(2,1,12,' + Math.min(0.7, li * 0.075) + ')'; g.fillRect(VX0, VY0, VW, VH); }
+  // moving, twinkling stars (the star field is tiled to fill the whole window)
   g.lineWidth = 1;
+  for (let tx = Math.floor(VX0 / W); tx <= Math.floor((VX0 + VW) / W); tx++) for (let ty = Math.floor(VY0 / H); ty <= Math.floor((VY0 + VH) / H); ty++)
   for (const s of bgStars) {
-    const x = ((s.x - T * s.vx) % W + W) % W, tw = 0.5 + 0.5 * Math.sin(T * s.v + s.s);
+    const x = ((s.x - T * s.vx) % W + W) % W + tx * W, y = s.y + ty * H, tw = 0.5 + 0.5 * Math.sin(T * s.v + s.s);
     g.globalAlpha = 0.2 + 0.8 * tw; g.fillStyle = s.col;
-    g.beginPath(); g.arc(x, s.y, s.r * (0.75 + 0.5 * tw), 0, 7); g.fill();
+    g.beginPath(); g.arc(x, y, s.r * (0.75 + 0.5 * tw), 0, 7); g.fill();
     if (s.r > 1.6 && tw > 0.75) { // sparkle glint
       const L = s.r * 5 * (tw - 0.6); g.strokeStyle = s.col;
-      g.beginPath(); g.moveTo(x - L, s.y); g.lineTo(x + L, s.y); g.moveTo(x, s.y - L); g.lineTo(x, s.y + L); g.stroke();
+      g.beginPath(); g.moveTo(x - L, y); g.lineTo(x + L, y); g.moveTo(x, y - L); g.lineTo(x, y + L); g.stroke();
     }
   }
   g.globalAlpha = 1;
+  if (inner) return;
   // shooting stars
   nextShoot -= FDT;
-  if (nextShoot <= 0) { nextShoot = rnd(2.5, 6); shooters.push({ x: rnd(W * 0.3, W), y: rnd(0, H * 0.45), vx: -rnd(380, 520), vy: rnd(170, 260), life: 1 }); }
+  if (nextShoot <= 0) { nextShoot = rnd(2.5, 6); shooters.push({ x: VX0 + rnd(0.3, 1) * VW, y: VY0 + rnd(0, 0.45) * VH, vx: -rnd(380, 520), vy: rnd(170, 260), life: 1 }); }
   for (const s of shooters) {
     s.x += s.vx * FDT; s.y += s.vy * FDT; s.life -= FDT * 1.1;
     g.globalAlpha = Math.max(0, Math.min(1, s.life * 1.5)); g.lineCap = 'round';
@@ -1144,7 +1147,7 @@ function drawCut() {
   buttons = []; tip = '';
   const c = G.cut, C = CUTS[c.id]; c.t += FDT;
   const t = Math.min(c.t, C.dur);
-  drawBg(G.tier);
+  drawBg(G.tier, true);
   C.scene(t, c);
   g.fillStyle = '#000'; g.fillRect(0, 0, W, 44); g.fillRect(0, H - 84, W, 84);
   txt(C.title, 480, 22, 22, '#fff');
@@ -1178,7 +1181,6 @@ function bigPanel(x, y, w, h) {
 
 // ---------- screens ----------
 function drawTitle() {
-  drawBg();
   for (let i = 0; i < 6; i++) { // floating aliens
     const ty = ['blob', 'mirror', 'chonk', 'ghost', 'medic', 'warper'][i];
     const e = { type: ty, r: [30, 26, 38, 26, 26, 26][i], col: EN[ty].col, imm: EN[ty].imm, x: 90 + i * 156, y: 470 + Math.sin(T * 1.5 + i) * 14, flash: 0, hp: 1, max: 1, slowT: 0, pt: 9, cloak: false };
@@ -1197,7 +1199,6 @@ function drawTitle() {
 }
 const NODES = [[90, 165], [270, 165], [450, 165], [630, 165], [810, 165], [810, 345], [630, 345], [450, 345], [270, 345], [90, 345]];
 function drawLevels() {
-  drawBg();
   txt('Choose Your Mission', 480, 54, 46, '#ffe14d');
   g.setLineDash([4, 14]); g.lineCap = 'round'; g.lineWidth = 6; g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineDashOffset = -T * 10; g.beginPath();
   NODES.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke(); g.setLineDash([]); g.lineDashOffset = 0;
@@ -1238,7 +1239,7 @@ function drawLevels() {
 function drawPlay() {
   let sx = 0, sy = 0; if (shakeT > 0) { sx = rnd(-4, 4); sy = rnd(-4, 4); }
   g.save(); g.translate(sx, sy);
-  drawBg(G.tier); drawPath(G.P); drawPlanet(G.planet, G.hit > 0, G.lives / G.maxLives);
+  drawPath(G.P); drawPlanet(G.planet, G.hit > 0, G.lives / G.maxLives);
   // range of selected / placing
   if (G.sel) { const s = stat(G.sel); circle(G.sel.x, G.sel.y, s.range, 'rgba(255,255,255,.12)', 0); g.setLineDash([8, 8]); g.lineWidth = 2.5; g.strokeStyle = '#fff'; g.beginPath(); g.arc(G.sel.x, G.sel.y, s.range, 0, 7); g.stroke(); g.setLineDash([]); }
   for (const b of G.towers) if (b.id === 'beacon') { // pulsing boost zone
@@ -1451,7 +1452,7 @@ function drawEnd() {
 // ============================================================
 //  INPUT
 // ============================================================
-function pt(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+function pt(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left - OX) / VS, y: (e.clientY - r.top - OY) / VS }; }
 cv.addEventListener('pointermove', e => { mouse = pt(e); });
 cv.addEventListener('contextmenu', e => { e.preventDefault(); if (G) { G.placing = null; G.armed = null; G.sel = null; } });
 cv.addEventListener('pointerdown', e => {
@@ -1485,9 +1486,15 @@ function frame(now) {
   if (shakeT > 0) shakeT -= dt;
   buttons = []; tip = ''; FDT = dt;
   mus = screen === 'play' && G ? G.tier : 0;
-  if (screen === 'play' && G) { for (let i = 0; i < G.speed; i++) update(dt); drawPlay(); }
+  if (screen === 'play' && G) for (let i = 0; i < G.speed; i++) update(dt);
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height);
+  g.setTransform(VS * DPR, 0, 0, VS * DPR, OX * DPR, OY * DPR);
+  drawBg(mus); // backdrop fills the whole window...
+  g.save(); g.beginPath(); g.rect(0, 0, W, H); g.clip(); // ...the game itself stays inside its own 960x600 area
+  if (screen === 'play' && G) drawPlay();
   else if (screen === 'levels') drawLevels();
   else drawTitle();
+  g.restore();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
